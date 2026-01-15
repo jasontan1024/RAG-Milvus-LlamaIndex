@@ -1,0 +1,9 @@
+llama-index>=0.12.0
+llama-index-llms-openai
+python-dotenv
+openai
+
+# 本地模型支持（可选）
+llama-index-llms-ollama
+llama-index-embeddings-huggingface
+sentence-transformers
