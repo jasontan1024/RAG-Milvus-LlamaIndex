@@ -1,45 +1,47 @@
-# LlamaIndex RAG 本地项目
+# RAG 问答系统
 
-使用 LlamaIndex + Ollama 构建的本地 RAG（检索增强生成）系统，完全免费，无需 API。
-
-## 功能特点
-
-- ✅ **完全本地**：使用 Ollama (qwen2.5:7b) + 本地 Embedding
-- ✅ **索引持久化**：自动保存向量索引，启动快 7.7 倍
-- ✅ **向量检索与问答**
-- ✅ **来源追溯**
-- ✅ **交互式查询**
-- ✅ **中文优化**
-- ✅ **零成本**：完全免费，无需任何 API
+基于 LlamaIndex + Milvus 的检索增强生成（RAG）问答系统，支持多种 LLM 提供商。
 
 ## 项目结构
 
 ```
 Lrag/
-├── local_rag.py          # 主程序
-├── README.md             # 使用文档
-├── requirements.txt      # Python 依赖
-└── data/
-    └── sample_docs/      # 示例文档（16 部金庸小说）
+├── data/
+│   └── sample_docs/          # 文档目录（放入你的文档文件）
+├── models/                   # Embedding 模型缓存（自动下载）
+├── docker-compose.yml        # Milvus 数据库配置
+├── insert.py                 # 数据插入脚本（步骤2）
+├── main.py                   # 查询脚本（步骤3）
+├── requirements.txt          # Python 依赖
+└── README.md
 ```
 
 ## 快速开始
 
-### 1. 安装 Ollama 和模型
+### 步骤 1: 安装数据库
+
+使用 Docker Compose 启动 Milvus 向量数据库：
 
 ```bash
-# 下载并安装 Ollama
-# macOS/Linux: https://ollama.com/download
-# Windows: https://ollama.com/download/windows
-
-# 安装 qwen2.5:7b 模型
-ollama pull qwen2.5:7b
+docker-compose up -d
 ```
 
-### 2. 安装 Python 依赖
+等待所有服务启动完成（约 30 秒），验证服务状态：
 
 ```bash
-# 创建虚拟环境（推荐）
+docker ps
+```
+
+应该看到 4 个容器运行：
+- `milvus-etcd`
+- `milvus-minio`
+- `milvus-standalone`
+- `milvus-attu`（可选，Web 管理界面：http://localhost:8000）
+
+### 步骤 2: 安装 Python 依赖
+
+```bash
+# 创建虚拟环境（如果还没有）
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
@@ -47,232 +49,256 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 3. 运行程序
+### 步骤 3: 配置环境变量
+
+复制配置模板并编辑：
 
 ```bash
-python local_rag.py
+cp .env.example .env
 ```
 
-### 运行说明
+编辑 `.env` 文件，配置以下参数。根据你选择的 LLM 提供商，配置会有所不同：
 
-**首次运行**（约 4-5 分钟）：
-- 下载 embedding 模型（约 100MB，仅一次）
-- 创建向量索引（处理 16 个文档）
-- 自动保存索引到 `./storage` 目录
+**基础配置：**
+```bash
+# Milvus 数据库配置
+MILVUS_URI=http://127.0.0.1:19530
+COLLECTION_NAME=enterprise_knowledge
 
-**后续运行**（约 30 秒）：
-- 自动加载已保存的索引
-- 无需重新计算，启动快 **7.7 倍**
+# Embedding 模型配置
+EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_DIM=512
+
+# LLM 提供商（openai, qwen, ollama）
+LLM_PROVIDER=openai
+```
+
+**根据 LLM_PROVIDER 选择配置：**
+
+1. **OpenAI（默认）**
+```bash
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-3.5-turbo
+LLM_API_KEY=sk-your-openai-key
+LLM_API_BASE=  # 留空使用官方 API
+```
+
+2. **通义千问（Qwen）**
+```bash
+LLM_PROVIDER=qwen
+LLM_MODEL=qwen-plus
+LLM_API_KEY=your-qwen-api-key
+LLM_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1
+```
+
+3. **Ollama（本地模型）**
+```bash
+LLM_PROVIDER=ollama
+LLM_MODEL=llama2  # 或其他本地模型
+LLM_API_BASE=http://localhost:11434  # Ollama 服务地址
+# LLM_API_KEY 不需要
+```
+
+### 步骤 4: 插入数据
+
+将文档放入 `data/sample_docs/` 目录，然后运行：
+
+```bash
+python insert.py
+```
+
+**功能说明：**
+- 自动加载 `data/sample_docs/` 目录下的所有文档
+- 使用 `BAAI/bge-small-zh-v1.5` 模型进行向量化
+- 将向量数据存储到 Milvus 数据库
+
+**输出示例：**
+```
+正在加载 Embedding 模型...
+模型加载完成，向量维度: 512
+✓ 集合已存在: enterprise_knowledge
+
+正在读取文件夹: /path/to/data/sample_docs
+✓ 成功加载 16 个文档
+✓ 切片完成，共生成 1234 个片段
+进度: 100/1234
+进度: 200/1234
+...
+✓ 所有文档已成功存入 Milvus！
+  集合名称: enterprise_knowledge
+  文档数量: 1234 个片段
+```
+
+### 步骤 5: 查询数据
+
+运行查询脚本：
+
+```bash
+python main.py
+```
+
+**功能说明：**
+- 从 Milvus 加载已存储的向量索引
+- 使用通义千问 LLM 生成回答
+- 显示回答和来源文档
+
+**输出示例：**
+```
+======================================================================
+RAG 问答系统 - LlamaIndex + Milvus + LLM
+======================================================================
+
+[1/2] 配置模型...
+  ✓ Embedding: BAAI/bge-small-zh-v1.5
+  ✓ LLM: qwen-plus
+
+[2/2] 加载向量索引...
+  ✓ Milvus URI: http://127.0.0.1:19530
+  ✓ Collection: enterprise_knowledge
+  ✓ 索引加载完成
+
+查询引擎已就绪
+
+======================================================================
+开始查询示例
+======================================================================
+
+问题 1: 郭靖的师傅是谁？
+----------------------------------------------------------------------
+回答:
+郭靖的师傅是江南七怪。
+
+来源文档:
+  1. 射雕英雄传.txt (相似度: 0.6393)
+  2. 射雕英雄传.txt (相似度: 0.6379)
+  3. 射雕英雄传.txt (相似度: 0.6205)
+```
+
+## 工作流程
+
+```
+1. 安装数据库 (docker-compose up -d)
+   ↓
+2. 插入数据 (python insert.py)
+   ↓
+3. 查询数据 (python main.py)
+```
 
 ## 配置说明
 
-当前配置（适合 16G 内存的 Mac）：
-- **LLM**: qwen2.5:7b（本地 Ollama）
-- **Embedding**: bge-small-zh-v1.5（512维）
-- **索引大小**: 约 260 MB
-- **检索数量**: Top-3 相关文档
+所有配置都在 `.env` 文件中，主要配置项：
 
-## 使用示例
+| 配置项 | 说明 | 默认值 |
+|--------|------|--------|
+| `MILVUS_URI` | Milvus 服务地址 | `http://127.0.0.1:19530` |
+| `COLLECTION_NAME` | Milvus 集合名称 | `enterprise_knowledge` |
+| `EMBEDDING_MODEL` | Embedding 模型 | `BAAI/bge-small-zh-v1.5` |
+| `EMBEDDING_DIM` | 向量维度 | `512` |
+| `LLM_PROVIDER` | LLM 提供商 | `openai` |
+| `LLM_MODEL` | LLM 模型名称 | `gpt-3.5-turbo` |
+| `LLM_API_KEY` | API 密钥 | 必填（Ollama 除外） |
+| `LLM_API_BASE` | API 地址 | 留空使用默认 |
+| `LLM_TEMPERATURE` | 温度参数 | `0.1` |
+| `DOC_PATH` | 文档目录（仅 insert.py） | `data/sample_docs` |
 
-### 基本问答
+### LLM 提供商说明
 
-程序启动后会自动运行示例查询：
+#### 1. OpenAI
+- **LLM_PROVIDER**: `openai`
+- **LLM_MODEL**: `gpt-3.5-turbo`, `gpt-4`, `gpt-4-turbo` 等
+- **LLM_API_KEY**: 从 [OpenAI Platform](https://platform.openai.com/api-keys) 获取
+- **LLM_API_BASE**: 留空使用官方 API
 
-```
-问题 1: 郭靖的师父是谁？
-----------------------------------------------------------------------
-回答:
-郭靖的师父是江南七怪，后来又拜洪七公为师学习降龙十八掌...
+#### 2. 通义千问（Qwen）
+- **LLM_PROVIDER**: `qwen`
+- **LLM_MODEL**: `qwen-plus`, `qwen-turbo`, `qwen-max` 等
+- **LLM_API_KEY**: 从 [阿里云 DashScope](https://dashscope.console.aliyun.com/) 获取
+- **LLM_API_BASE**: `https://dashscope.aliyuncs.com/compatible-mode/v1`
 
-来源文档:
-  1. 射雕英雄传.txt (相似度: 0.6846)
-  2. 射雕英雄传.txt (相似度: 0.6025)
-```
+#### 3. Ollama（本地模型）
+- **LLM_PROVIDER**: `ollama`
+- **LLM_MODEL**: `llama2`, `mistral`, `qwen2.5` 等（需要先通过 Ollama 下载）
+- **LLM_API_BASE**: `http://localhost:11434`（Ollama 默认地址）
+- **安装**: `pip install llama-index-llms-ollama`
+- **使用前**: 确保 Ollama 服务已启动，并下载了对应模型
 
-### 交互式查询
+#### 4. 其他 OpenAI 兼容 API
+- **LLM_PROVIDER**: 任意值（如 `custom`）
+- **LLM_MODEL**: 模型名称
+- **LLM_API_KEY**: API 密钥
+- **LLM_API_BASE**: API 地址
 
-```
-您的问题: 张无忌练成了哪些武功？
-
-思考中...
-
-回答:
-张无忌练成了九阳神功、乾坤大挪移、太极拳等武功...
-```
-
-### 特殊命令
-
-在交互模式中输入：
-
-- `rebuild` - 重新构建索引（文档更新后使用）
-- `stats` - 查看索引统计信息（大小、文件数量）
-- `quit` / `exit` - 退出程序
-
-## 性能数据
-
-| 操作 | 不保存索引 | 持久化索引 | 提升 |
-|------|----------|----------|------|
-| 启动时间 | ~263 秒 | ~34 秒 | **7.7x** |
-| 查询响应 | ~24 秒 | ~12 秒 | 2x |
-| 磁盘占用 | 0 MB | 260 MB | 可接受 |
-
-## 示例文档
-
-项目使用 16 部金庸武侠小说作为示例：
-
-- 书剑恩仇录、飞狐外传、雪山飞狐
-- 射雕英雄传、神雕侠侣、倚天屠龙记
-- 天龙八部、笑傲江湖、鹿鼎记
-- 侠客行、连城诀、白马啸西风
-- 碧血剑、鸳鸯刀、越女剑、三十三剑客图
-
-**添加自己的文档**：
-- 将文本文件放入 `data/sample_docs/` 目录
-- 在交互模式输入 `rebuild` 重建索引
-
-## 配置调优
-
-### 修改检索参数
-
-编辑 `local_rag.py` 第 109-112 行：
-
-```python
-query_engine = index.as_query_engine(
-    similarity_top_k=3,      # 检索的相关文档数量（1-10）
-    response_mode="compact"  # 响应模式
-)
-```
-
-### 更换 LLM 模型
-
-根据您的内存选择：
-
-```python
-# 轻量版（8G 内存）
-Settings.llm = Ollama(model="qwen2.5:1.5b")
-# 安装: ollama pull qwen2.5:1.5b
-
-# 标准版（16G 内存）- 当前配置
-Settings.llm = Ollama(model="qwen2.5:7b")
-
-# 高性能版（32G+ 内存）
-Settings.llm = Ollama(model="qwen2.5:14b")
-# 安装: ollama pull qwen2.5:14b
-```
-
-### 更换 Embedding 模型
-
-```python
-# 小型（推荐）- 当前配置
-Settings.embed_model = HuggingFaceEmbedding(
-    model_name="BAAI/bge-small-zh-v1.5"  # 512维
-)
-
-# 大型（更准确但更慢）
-Settings.embed_model = HuggingFaceEmbedding(
-    model_name="BAAI/bge-large-zh-v1.5"  # 1024维
-)
-```
-
-**注意**：更换 Embedding 模型后需要运行 `rebuild` 重建索引。
+修改配置后，重新运行脚本即可生效。
 
 ## 常见问题
 
-### Q: 何时需要重建索引？
+### Q1: 如何重新插入数据？
 
-A: 只在以下情况需要：
-- ✓ 添加/删除/修改了文档
-- ✓ 更换了 embedding 模型
-- ✓ 调整了分块参数
+直接运行 `python insert.py`，脚本会自动处理已存在的集合。
 
-日常使用无需重建，程序会自动加载已保存的索引。
-
-### Q: 支持哪些文档格式？
-
-A: 默认支持 `.txt` 和 `.md` 文件。
-
-如需支持 PDF、Word 等格式：
-```bash
-pip install llama-index-readers-file[pdf,docx]
-```
-
-### Q: 如何提高检索准确性？
-
-A: 优化优先级（由高到低）：
-
-1. **文档分块策略** - 影响最大
-   - 调整 chunk_size（默认 1024）
-   - 调整 chunk_overlap（默认 20）
-
-2. **检索参数** - 影响较大
-   - 增加 `similarity_top_k`（检索更多文档）
-
-3. **LLM 模型** - 影响较大
-   - 升级到更大的模型（7b → 14b）
-
-4. **Embedding 模型** - 影响中等
-   - 升级到 large 版本（small → large）
-
-### Q: 内存不足怎么办？
-
-A: 使用更小的模型：
+### Q2: 如何清空数据库？
 
 ```bash
-# 安装 1.5B 版本（仅需 ~1GB 内存）
-ollama pull qwen2.5:1.5b
+# 停止并删除容器
+docker-compose down -v
+
+# 重新启动
+docker-compose up -d
 ```
 
-然后修改代码第 30 行：
+### Q3: 如何添加新文档？
+
+1. 将新文档放入 `data/sample_docs/` 目录
+2. 运行 `python insert.py` 重新插入所有文档
+
+### Q4: API 调用失败？
+
+检查：
+1. `.env` 文件中的 API Key 是否正确
+2. `LLM_PROVIDER` 配置是否正确
+3. 网络连接是否正常
+4. 对于 Ollama，确保服务已启动：`ollama serve`
+
+### Q6: 如何使用 Ollama 本地模型？
+
+1. 安装 Ollama：访问 [ollama.ai](https://ollama.ai) 下载
+2. 启动 Ollama 服务：`ollama serve`
+3. 下载模型：`ollama pull llama2`（或其他模型）
+4. 安装依赖：`pip install llama-index-llms-ollama`
+5. 配置 `.env`：
+   ```bash
+   LLM_PROVIDER=ollama
+   LLM_MODEL=llama2
+   LLM_API_BASE=http://localhost:11434
+   ```
+
+### Q5: 如何修改查询问题？
+
+编辑 `main.py` 中的 `queries` 列表：
+
 ```python
-Settings.llm = Ollama(model="qwen2.5:1.5b")
+queries = [
+    "你的问题1",
+    "你的问题2"
+]
 ```
 
-### Q: 如何查看索引信息？
+## 技术栈
 
-A: 在交互模式输入 `stats`：
+| 组件 | 技术 | 说明 |
+|------|------|------|
+| 向量数据库 | Milvus | 高性能向量存储和检索 |
+| RAG 框架 | LlamaIndex | 简化 RAG 开发 |
+| Embedding | bge-small-zh-v1.5 | 512维中文语义模型 |
+| LLM | 通义千问 qwen-plus | 高质量中文生成 |
+| 文档处理 | LangChain | 文档加载和切片 |
 
+## 停止服务
+
+```bash
+docker-compose down
 ```
-索引统计信息:
-  索引目录: ./storage
-  索引大小: 260.47 MB
-  文件数量: 5
-```
-
-## 技术架构
-
-```
-用户问题
-    ↓
-[Embedding] → 向量化查询
-    ↓
-[检索] → 从持久化索引中搜索
-    ↓
-[Top-K] → 返回最相关的 3 个文档片段
-    ↓
-[组合] → 构建提示词（问题 + 上下文）
-    ↓
-[LLM] → 本地 qwen2.5:7b 生成回答
-    ↓
-答案 + 来源追溯
-```
-
-## 依赖说明
-
-主要依赖：
-- `llama-index` - RAG 框架
-- `llama-index-llms-ollama` - Ollama 集成
-- `llama-index-embeddings-huggingface` - HuggingFace Embedding
-- `sentence-transformers` - Transformer 模型
-- `torch` - PyTorch（Embedding 依赖）
-
-完整依赖见 `requirements.txt`。
 
 ## 许可证
 
 MIT License
-
-## 参考资料
-
-- [LlamaIndex 文档](https://docs.llamaindex.ai/)
-- [Ollama 官网](https://ollama.com/)
-- [Qwen 模型介绍](https://github.com/QwenLM/Qwen)

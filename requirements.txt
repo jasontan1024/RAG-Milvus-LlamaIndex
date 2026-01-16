@@ -1,9 +1,23 @@
+# LlamaIndex 核心
 llama-index>=0.12.0
-llama-index-llms-openai
-python-dotenv
-openai
+llama-index-vector-stores-milvus
 
-# 本地模型支持（可选）
-llama-index-llms-ollama
+# LLM（必需）
+llama-index-llms-openai
+
+# LLM（可选 - 仅在使用 Ollama 时需要）
+# llama-index-llms-ollama
+
+# Embedding
 llama-index-embeddings-huggingface
 sentence-transformers
+
+# Milvus 客户端
+pymilvus>=2.3.0
+
+# LangChain（用于 insert.py 文档加载和切片）
+langchain-community
+langchain-text-splitters
+
+# 其他依赖
+python-dotenv
